@@ -1,0 +1,39 @@
+name: agenda-diaria
+on:
+  schedule:
+    - cron: '8,38 * * * *'
+  workflow_dispatch:
+    inputs:
+      ping:
+        description: 'si = envio de prueba (fuerza reenvio)'
+        default: 'no'
+permissions:
+  contents: read
+concurrency:
+  group: agenda-diaria
+  cancel-in-progress: true
+jobs:
+  agenda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Agenda (hora Madrid; dedupe via cache ntfy)
+        env:
+          NTFY_AGENDA_TOPIC: ${{ secrets.NTFY_AGENDA_TOPIC }}
+          ICS_URLS: ${{ secrets.ICS_URLS }}
+          PING: ${{ github.event.inputs.ping }}
+        run: |
+          DW=$(TZ=Europe/Madrid date +%u)
+          HM=$(TZ=Europe/Madrid date +%H%M)
+          echo "Madrid: DW=$DW HM=$HM"
+          if [ "${PING}" = "si" ]; then
+            node scripts/agenda-diaria.js --enviar
+            exit 0
+          fi
+          # manana (20h): todos los dias
+          if [ "$HM" -ge 2000 ] && [ "$HM" -le 2059 ]; then node scripts/agenda-diaria.js --manana; fi
+          # L-V: ventana 07:30-10:59 (primer cron >= 07:30 empuja; el resto dedupe)
+          if [ "$HM" -ge 730 ] && [ "$HM" -le 1059 ] && [ "$DW" -le 5 ]; then node scripts/agenda-diaria.js; fi
+          # S-D: ventana 09:00-11:59
+          if [ "$HM" -ge 900 ] && [ "$HM" -le 1159 ] && [ "$DW" -ge 6 ]; then node scripts/agenda-diaria.js; fi
